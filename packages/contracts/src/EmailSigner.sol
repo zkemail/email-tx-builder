@@ -138,6 +138,8 @@ contract EmailSigner is IERC1271, Initializable {
     }
 
     /// @notice Validates a signature of an EmailAuthMsg. ERC1271 compatible.
+    /// @dev Never reverts. Any invalid input, including malformed signature
+    /// bytes and failed email proofs, returns bytes4(0) as ERC-1271 requires.
     /// @param _hash The hash of the EmailAuthMsg.
     /// @param _signature The signature of the EmailAuthMsg.
     /// @return bytes4(0) if the signature is invalid, ERC1271.MAGIC_VALUE if the signature is valid.
@@ -145,6 +147,27 @@ contract EmailSigner is IERC1271, Initializable {
         bytes32 _hash,
         bytes calldata _signature
     ) public view returns (bytes4) {
+        try this.verifySignature(_hash, _signature) returns (bool isValid) {
+            if (isValid) return MAGIC_VALUE;
+        } catch {
+            // Invalid signature. Fall through to the invalid return value.
+        }
+
+        // signature is invalid
+        return bytes4(0);
+    }
+
+    /// @notice Checks a signature of an EmailAuthMsg, reverting on invalid input.
+    /// @dev External only so that isValidSignature can catch its reverts with
+    /// try/catch and honour the ERC-1271 no-revert rule. Callers that prefer
+    /// reverts can call verifyEmail directly.
+    /// @param _hash The hash of the EmailAuthMsg.
+    /// @param _signature The signature of the EmailAuthMsg.
+    /// @return True if the signature is valid for the hash, reverts otherwise.
+    function verifySignature(
+        bytes32 _hash,
+        bytes calldata _signature
+    ) external view returns (bool) {
         // signature is a serialized EmailAuthMsg
         EmailAuthMsg memory emailAuthMsg = abi.decode(
             _signature,
@@ -157,11 +180,7 @@ contract EmailSigner is IERC1271, Initializable {
             (bytes32)
         );
 
-        // signature is valid
-        if (signedHash == _hash) return MAGIC_VALUE;
-
-        // signature is invalid
-        return bytes4(0);
+        return signedHash == _hash;
     }
 
     /// @notice Validates a signature of an EmailAuthMsg. Legacy ERC1271 compatible.
