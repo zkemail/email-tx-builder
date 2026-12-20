@@ -149,7 +149,7 @@ contract EmailSignerTest is SignerStructHelper {
         assertEq(result, bytes4(0));
     }
 
-    function testExpectRevertIsValidSignatureInvalidEmailAuth() public {
+    function testIsValidSignatureInvalidEmailAuthReturnsZero() public {
         // Create test data with invalid EmailAuthMsg
         EmailAuthMsg memory emailAuthMsg = buildEmailAuthMsg(msgHash);
         emailAuthMsg.proof.accountSalt = bytes32(uint256(1234)); // Invalid account salt
@@ -157,9 +157,54 @@ contract EmailSignerTest is SignerStructHelper {
         // Encode the EmailAuthMsg as the signature
         bytes memory signature = abi.encode(emailAuthMsg);
 
-        // Should revert with InvalidAccountSalt
-        vm.expectRevert(EmailSigner.InvalidAccountSalt.selector);
-        emailSigner.isValidSignature(msgHash, signature);
+        // ERC-1271: an invalid signature must return bytes4(0), not revert
+        bytes4 result = emailSigner.isValidSignature(msgHash, signature);
+        assertEq(result, bytes4(0));
+    }
+
+    function testIsValidSignatureInvalidEmailProofReturnsZero() public {
+        EmailAuthMsg memory emailAuthMsg = buildEmailAuthMsg(msgHash);
+        emailAuthMsg.commandParams[0] = abi.encode(msgHash);
+
+        bytes memory signature = abi.encode(emailAuthMsg);
+
+        // Make the email proof itself fail verification
+        vm.mockCall(
+            address(verifier),
+            abi.encodeWithSelector(
+                Verifier.verifyEmailProof.selector,
+                emailAuthMsg.proof
+            ),
+            abi.encode(false)
+        );
+
+        bytes4 result = emailSigner.isValidSignature(msgHash, signature);
+        assertEq(result, bytes4(0));
+    }
+
+    function testIsValidSignatureMalformedSignatureReturnsZero() public {
+        // Signature bytes that are not a serialized EmailAuthMsg at all
+        bytes4 result = emailSigner.isValidSignature(
+            msgHash,
+            bytes("not a signature")
+        );
+        assertEq(result, bytes4(0));
+
+        result = emailSigner.isValidSignature(msgHash, bytes(""));
+        assertEq(result, bytes4(0));
+    }
+
+    function testIsValidSignatureLegacyInvalidEmailAuthReturnsZero() public {
+        EmailAuthMsg memory emailAuthMsg = buildEmailAuthMsg(msgHash);
+        emailAuthMsg.proof.accountSalt = bytes32(uint256(1234)); // Invalid account salt
+
+        bytes memory signature = abi.encode(emailAuthMsg);
+
+        bytes4 result = emailSigner.isValidSignature(
+            abi.encode(message),
+            signature
+        );
+        assertEq(result, bytes4(0));
     }
 
     function testExpectRevertInitializeInvalidDKIMRegistryAddress() public {
